@@ -8,7 +8,9 @@ The reply above is an invented example about an imagined deploy. This is the sam
 
 ![The same reply as plain Markdown, with the pills shown as bracketed words](screenshots/without.png)
 
-It changes only what is drawn. Stored messages, copied text and HTML exports keep the original Markdown. It calls no model and costs nothing to run.
+It changes only what is drawn. Stored messages, `/copy` and HTML exports keep the original Markdown. It calls no model and costs nothing to run.
+
+Fitch Pi styles the reply during its normal Markdown render, keeping streaming smooth, local paths clickable, and fullscreen selection tied to the original Markdown. Official Pi uses its Markdown transformer instead.
 
 ## Requirements
 

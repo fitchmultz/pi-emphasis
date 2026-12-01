@@ -480,7 +480,12 @@ describe("extension lifecycle", () => {
 		withEnv({ PI_EMPHASIS_COLOR: undefined, PI_EMPHASIS_PILL_ICONS: undefined, PI_EMPHASIS_ROUND_CAPS: undefined }, () => {
 			const themeA = createTaggedTheme("a");
 			const themeB = createTaggedTheme("b");
-			const ui = { theme: themeA };
+			let activeTheme = themeA;
+			const ui = {
+				theme: new Proxy(themeA, {
+					get: (_target, key: keyof ThemeLike) => activeTheme[key],
+				}),
+			};
 			const ext = setupExtension();
 			ext.startSession("tui", ui);
 
@@ -494,11 +499,20 @@ describe("extension lifecycle", () => {
 			assert.ok(renderedA.includes("fg-a:success"));
 			assert.ok(!renderedA.includes("b:"));
 
-			ui.theme = themeB;
+			activeTheme = themeB;
 			const renderedB = ext.transform(sample, "assistant");
 			assert.ok(renderedB.includes("<b:mdLink>\uf0e7 Cause:</>"));
 			assert.ok(renderedB.includes("fg-b:success"));
 			assert.ok(!renderedB.includes("a:"));
 		});
 	});
+});
+
+test("the raw fallback keeps arrows inside bare paths free of ANSI, including inside bold", () => {
+	const path = "/tmp/name→part";
+	const sample = `See ${path} and **${path}**. Then → onward.`;
+	assert.equal(
+		decorate(sample, palette),
+		`See ${path} and **${path}**. Then <accent>→</> onward.`,
+	);
 });

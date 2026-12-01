@@ -1,6 +1,6 @@
 # Context
 
-Pi Emphasis changes how an assistant reply is drawn in Pi's terminal. It never changes what is stored, copied or exported.
+Pi Emphasis changes how an assistant reply is drawn in Pi's terminal. Stored messages, `/copy`, and exports keep the source Markdown.
 
 ## Glossary
 
@@ -16,7 +16,7 @@ Pi Emphasis changes how an assistant reply is drawn in Pi's terminal. It never c
 
 ## Rules and where each lives
 
-All rules live in `index.ts` and are tested in `test/emphasis.test.ts` without Pi running.
+The rules live in `index.ts`. Unit tests cover the rules, and the host test loads the extension in Pi.
 
 - Which tone a word has, and which words agents are told to write: `VOCABULARY` (`core` is taught, `also` is only accepted), read by `toneOf`.
 - Which icon a pill word has: `PILL_ICONS`.
@@ -25,8 +25,12 @@ All rules live in `index.ts` and are tested in `test/emphasis.test.ts` without P
 - Which lead-in words take an icon after a pill: `ACTION_ICONS`.
 - What the agent is told: `replyGuidance`, whose word lists are read from the tables above.
 - How a pill label splits into icon, word and detail: `splitLabel`.
-- What is left untouched (fenced code, inline code, links, HTML, escaped markers): `decorate`.
+- What is left untouched (fenced code, inline code, explicit links, HTML, escaped markers): Fitch Pi's renderer, or `decorate` on official Pi.
 
 ## Border
 
-Pi hands the extension an assistant message's Markdown and the current theme. The extension returns Markdown with terminal color codes added. Before each run in the terminal interface, the extension also hands Pi the reply guidance as one prompt section. Nothing else crosses.
+Fitch Pi parses the reply once, then passes parsed spans to `renderDecorator` for display styling. Pi owns layout, clickable paths, and source selection. The decorator factory rebuilds the palette when Pi invalidates the render, such as after a theme change.
+
+Official Pi uses `decorate` through its Markdown transformer API. This fallback reads the current theme colors, then parses the source to find spans it can style without changing Markdown structure.
+
+Before each run in the terminal interface, the extension adds the reply guidance as one prompt section.

@@ -4,7 +4,7 @@
 //   ✓ / ✗             take the success and error colors
 //   [[Blocked]]       becomes a rounded status pill colored by its word, with that word's icon
 //
-// Stored messages, copied text, and HTML exports keep the original Markdown.
+// Stored messages, /copy, and HTML exports keep the original Markdown.
 // In the terminal interface it also adds a reply_style section to the system prompt, telling the
 // model how to write these (PI_EMPHASIS_GUIDANCE=0 turns that off).
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -161,8 +161,8 @@ export function createPalette(theme: ThemeLike, boldColor = "mdLink"): Palette {
 	};
 }
 
-// Pi renders replies with marked (re-exported by pi-tui), so the same parser decides structure.
-const parser = new Marked();
+// Only the official Pi fallback needs a lexer of its own.
+let fallbackParser: Marked | undefined;
 
 function matchRaw(markdown: string, raw: string, from: number, limit: number): [number, number] | undefined {
 	const trimmed = raw.replace(/\n+$/, "");
@@ -189,6 +189,9 @@ const PILL_RE = /\[\[([^\[\]\n]{1,32})\]\]/g;
 const LINE_LEAD_PREFIX = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?(?:[├└]──[ \t]+)?$/;
 const ATX_HEADING_PREFIX = /^ {0,3}#{1,6}[ \t]+/;
 const TRAILING_PILLS = /(?:\s*\[\[[^\[\]\n]{1,32}\]\])+\s*$/;
+const DECORATION_RE = /\[\[([^\[\]\n]{1,32})\]\]|[✓✔✗✘→]|[├└]──/g;
+// Keep ANSI outside paths when the host must reparse the transformed Markdown.
+const LOCAL_PATH_RE = /(?<=^|[\s(["'<=])(?:~\/|\/[^\s/"'<>`]+\/)[^\s"'<>`]+/gu;
 
 /** Return the Nerd Font icon for a known heading or leading bold label, or undefined. */
 function labelIconFor(label: string): string | undefined {
@@ -209,12 +212,15 @@ function isBareAutolink(token: Token | undefined): boolean {
 	return token?.type === "link" && !token.raw.startsWith("[") && !token.raw.startsWith("<");
 }
 
-interface DecorateContext {
+interface SpanStyle {
 	headingDepth: number;
 	inBold: boolean;
 	inItalic: boolean;
 	inQuote: boolean;
 	boldOpen: string;
+}
+
+interface DecorateContext extends SpanStyle {
 	boldClose: string;
 	pendingIcon?: string;
 }
@@ -240,7 +246,7 @@ function pill(label: string, palette: Palette, disableUnderline: boolean, disabl
 	return `${prefix}${capL}${style.label}\x1b[1m${pad}${text}${pad}\x1b[22;27m\x1b[39m\x1b[49m${capR}`;
 }
 
-function restoreAfterPill(ctx: DecorateContext, palette: Palette): string {
+function restoreAfterPill(ctx: SpanStyle, palette: Palette): string {
 	const italic = ctx.inItalic ? "\x1b[3m" : "";
 	if (ctx.headingDepth > 0) {
 		const underline = ctx.headingDepth === 1 ? "\x1b[4m" : "";
@@ -251,7 +257,7 @@ function restoreAfterPill(ctx: DecorateContext, palette: Palette): string {
 	return italic;
 }
 
-function restoreAfterMark(ctx: DecorateContext, palette: Palette): string {
+function restoreAfterMark(ctx: SpanStyle, palette: Palette): string {
 	if (ctx.headingDepth > 0) return palette.headingAnsi ?? "";
 	if (ctx.inBold) return ctx.boldOpen;
 	if (ctx.inQuote) return palette.quoteAnsi ?? "";
@@ -348,9 +354,28 @@ function decorateTextSlice(
 	nextSibling: Token | undefined,
 ): string {
 	const withIcon = ctx.pendingIcon ? `${ctx.pendingIcon} ${slice}` : slice;
-	if (!ctx.inBold) return decorateMarksAndPills(withIcon, ctx, palette);
+	// A raw transform runs before the host has identified links. Styling even one glyph in a path
+	// can put escape bytes into the file URL on hosts that linkify bare paths.
+	let result = "";
+	let cursor = 0;
+	for (const path of withIcon.matchAll(LOCAL_PATH_RE)) {
+		result += decorateUnlinkedText(withIcon.slice(cursor, path.index), ctx, palette, cursor === 0 ? prevSibling : undefined, undefined);
+		result += path[0];
+		cursor = path.index + path[0].length;
+	}
+	return result + decorateUnlinkedText(withIcon.slice(cursor), ctx, palette, cursor === 0 ? prevSibling : undefined, nextSibling);
+}
 
-	const parts = withIcon.split(/(\r?\n)/);
+function decorateUnlinkedText(
+	text: string,
+	ctx: DecorateContext,
+	palette: Palette,
+	prevSibling: Token | undefined,
+	nextSibling: Token | undefined,
+): string {
+	if (!ctx.inBold) return decorateMarksAndPills(text, ctx, palette);
+
+	const parts = text.split(/(\r?\n)/);
 	const lastLineIdx = parts.length - 1;
 	for (let i = 0; i < parts.length; i += 2) {
 		const line = parts[i];
@@ -543,7 +568,7 @@ export function decorate(markdown: string, palette: Palette): string {
 		return pos;
 	}
 
-	walk(parser.lexer(markdown), 0, markdown.length, {
+	walk((fallbackParser ??= new Marked()).lexer(markdown), 0, markdown.length, {
 		headingDepth: 0,
 		inBold: false,
 		inItalic: false,
@@ -561,6 +586,68 @@ export function decorate(markdown: string, palette: Palette): string {
 		cursor = end;
 	}
 	return out + markdown.slice(cursor);
+}
+
+/** The structural subset of Fitch Pi's hook used here. Official Pi has no exported hook types. */
+interface InlineSpan {
+	text: string;
+	linePrefix: string;
+	headingLevel: number;
+	inStrong: boolean;
+	inItalic: boolean;
+	inQuote: boolean;
+}
+
+interface RenderDecorator {
+	headingPrefix(text: string, level: number): string | undefined;
+	strongPrefix(span: InlineSpan & { plain: boolean }): string | undefined;
+	text(span: InlineSpan & { kind: "text" | "escape"; linked: boolean }): {
+		style?: { open: string; close: string };
+		replacements?: readonly { start: number; end: number; text: string }[];
+	} | undefined;
+}
+
+function renderDecorator(palette: Palette): RenderDecorator {
+	const [open, close] = palette.bold("\u0000").split("\u0000");
+	const bold = { open, close };
+	return {
+		headingPrefix(text) {
+			const icon = labelIconFor(text.replace(TRAILING_PILLS, "").trim());
+			return icon ? `${icon} ` : undefined;
+		},
+		strongPrefix({ text, plain, linePrefix, headingLevel }) {
+			if (!plain || text.length > 32 || text.includes("\n")) return undefined;
+			const icon = (LINE_LEAD_PREFIX.test(linePrefix) ? labelIconFor(text) : undefined) ?? actionIconFor(text);
+			if (!icon) return undefined;
+			const prefix = `${icon} `;
+			return headingLevel === 0 ? palette.bold(prefix) : prefix;
+		},
+		text({ kind, text, headingLevel, inStrong, inItalic, inQuote, linked }) {
+			const inBold = inStrong && headingLevel === 0;
+			const style = inBold ? bold : undefined;
+			if (kind === "escape") return style ? { style } : undefined;
+			const context = { headingDepth: headingLevel, inBold, inItalic, inQuote, boldOpen: open };
+			const replacements = [];
+			for (const match of text.matchAll(DECORATION_RE)) {
+				const [source, label] = match;
+				let decorated: string | undefined;
+				if (label !== undefined) {
+					if (!linked && palette.pills && label.trim()) {
+						decorated = pill(label, palette, headingLevel === 1, inItalic) + restoreAfterPill(context, palette);
+					}
+				} else {
+					const color = source === "→" ? palette.arrow :
+						source === "✓" || source === "✔" ? palette.passed :
+						source === "✗" || source === "✘" ? palette.failed : palette.tree;
+					if (color) decorated = color(source) + restoreAfterMark(context, palette);
+				}
+				if (decorated !== undefined) {
+					replacements.push({ start: match.index, end: match.index + source.length, text: decorated });
+				}
+			}
+			return style || replacements.length ? { style, replacements } : undefined;
+		},
+	};
 }
 
 const pills = (words: string[]) => words.map((w) => `[[${w}]]`).join(", ");
@@ -595,10 +682,8 @@ export const colorBold = (markdown: string, palette: Palette | Colorize) =>
 
 export default function emphasis(pi: ExtensionAPI) {
 	let currentTheme: (() => ThemeLike) | undefined;
-	let built: { theme: ThemeLike; palette: Palette } | undefined;
 	pi.on("session_start", (_event, ctx) => {
-		if (ctx.mode !== "tui") return;
-		currentTheme = () => ctx.ui.theme as unknown as ThemeLike;
+		currentTheme = ctx.mode === "tui" ? () => ctx.ui.theme : undefined;
 	});
 	// The rules travel with the renderer: only a session that draws pills is told to write them.
 	pi.on("before_agent_start", (event) => {
@@ -606,11 +691,17 @@ export default function emphasis(pi: ExtensionAPI) {
 		if (currentTheme && process.env.PI_EMPHASIS_GUIDANCE !== "0") sections.reply_style = replyGuidance();
 		else delete sections.reply_style;
 	});
-	pi.registerMarkdownTransformer((markdown, context) => {
-		if (!currentTheme || context.messageType !== "assistant") return markdown;
-		// Rebuild when the theme changes, so /theme switches recolor new output.
-		const theme = currentTheme();
-		if (built?.theme !== theme) built = { theme, palette: createPalette(theme, process.env.PI_EMPHASIS_COLOR || "mdLink") };
-		return decorate(markdown, built.palette);
-	});
+	const portablePi: ExtensionAPI & {
+		registerMarkdownRenderDecorator?: (create: (theme: ThemeLike) => RenderDecorator) => void;
+	} = pi;
+	const boldColor = process.env.PI_EMPHASIS_COLOR || "mdLink";
+	if (typeof portablePi.registerMarkdownRenderDecorator === "function") {
+		portablePi.registerMarkdownRenderDecorator((theme) => renderDecorator(createPalette(theme, boldColor)));
+	} else {
+		pi.registerMarkdownTransformer((markdown, context) => {
+			if (!currentTheme || context.messageType !== "assistant") return markdown;
+			// Official Pi's theme is a stable proxy. The current color values can change without a new object.
+			return decorate(markdown, createPalette(currentTheme(), boldColor));
+		}, { messageTypes: ["assistant"] });
+	}
 }
