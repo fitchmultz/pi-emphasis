@@ -515,4 +515,9 @@ test("the raw fallback keeps arrows inside bare paths free of ANSI, including in
 		decorate(sample, palette),
 		`See ${path} and **${path}**. Then <accent>→</> onward.`,
 	);
+	const cjkSample = `路径：${path}。→ 下一步`;
+	assert.equal(
+		decorate(cjkSample, palette),
+		`路径：${path}。<accent>→</> 下一步`,
+	);
 });

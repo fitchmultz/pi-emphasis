@@ -191,7 +191,12 @@ const ATX_HEADING_PREFIX = /^ {0,3}#{1,6}[ \t]+/;
 const TRAILING_PILLS = /(?:\s*\[\[[^\[\]\n]{1,32}\]\])+\s*$/;
 const DECORATION_RE = /\[\[([^\[\]\n]{1,32})\]\]|[✓✔✗✘→]|[├└]──/g;
 // Keep ANSI outside paths when the host must reparse the transformed Markdown.
-const LOCAL_PATH_RE = /(?<=^|[\s(["'<=])(?:~\/|\/[^\s/"'<>`]+\/)[^\s"'<>`]+/gu;
+const CJK_PUNCTUATION_SRC =
+	"(?:(?=\\p{Punctuation})[\\p{Script_Extensions=Han}\\p{Script_Extensions=Hiragana}\\p{Script_Extensions=Katakana}\\p{Script_Extensions=Hangul}\\p{Script_Extensions=Bopomofo}]|[，．：；！？（）［］｛｝“”‘’…—])";
+const LOCAL_PATH_RE = new RegExp(
+	`(?<=^|[\\s(["'<=]|${CJK_PUNCTUATION_SRC})(?:~\\/|\\/[^\\s/"'<>\\x60]+\\/)(?:(?!${CJK_PUNCTUATION_SRC})[^\\s"'<>\\x60])+`,
+	"gu",
+);
 
 /** Return the Nerd Font icon for a known heading or leading bold label, or undefined. */
 function labelIconFor(label: string): string | undefined {
