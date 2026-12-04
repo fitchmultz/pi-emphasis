@@ -1,6 +1,5 @@
 {
-  "name": "pi-emphasis",
-  "private": true,
+  "name": "@fitchmultz/pi-emphasis",
   "version": "0.2.0",
   "description": "Colored status pills with icons, labeled headings and colored bold for assistant replies in Pi's terminal, with the rules that teach the agent to write them.",
   "license": "MIT",
@@ -17,7 +16,10 @@
   "pi": {
     "extensions": ["./index.ts"]
   },
-  "files": ["index.ts", "README.md", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": ["index.ts", "README.md", "CHANGELOG.md", "LICENSE"],
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
