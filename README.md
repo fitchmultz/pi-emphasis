@@ -151,7 +151,7 @@ To add a word, an icon or a synonym, edit the tables at the top of [`index.ts`](
 
 ## Development
 
-Use the Node version in `.nvmrc` (`24.22.3`).
+Use a Node version matching `package.json#engines` (`>=24.22.3 <25 || >=26.13.1`).
 
 ```sh
 npm ci --ignore-scripts
