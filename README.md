@@ -1,5 +1,7 @@
 # Pi Emphasis
 
+> **Archived:** Active maintenance moved into [fitchmultz/pi-fitch-kit](https://github.com/fitchmultz/pi-fitch-kit). Existing npm releases remain published.
+
 Replies you can scan. This [Pi](https://pi.dev/) extension turns `[[Done]]`, `[[Failed]]` and `[[Needs you]]` into colored pills with icons, gives headings and lead labels an icon from their word, and colors bold text, arrows and tree lines.
 
 ![A Pi reply about a failed deploy, with colored pills, icons and labels](screenshots/reply.png)
